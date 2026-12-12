@@ -4,6 +4,7 @@ import type uPlot from "uplot";
 import { Eye, EyeOff, RefreshCw } from "lucide-react";
 import { usePingRecords } from "@/hooks/useRecords";
 import { useCarrierNames } from "@/hooks/usePublicConfig";
+import { useThemeSettings } from "@/hooks/useThemeSettings";
 import { carrierTaskName } from "@/services/cfsm/mappers";
 import { InstancePanel, InstanceChartLoading } from "./InstancePanel";
 import {
@@ -24,6 +25,7 @@ import {
   insertMetricGapSentinels,
   smoothByCount,
 } from "./chartData";
+import { resolveNodeCarrierNames } from "@/utils/lineNames";
 import { latencyHeatColor, lossHeatColor } from "@/utils/metricTone";
 import { historyChartRangeSeconds, historyCoverageLabel } from "@/utils/historyRange";
 import {
@@ -227,14 +229,20 @@ export function PingChart({
   // 线路名以 `/api/config` 的自定义名为准：历史查询是按 uuid+hours 缓存的，站长改名
   // （或 config 晚于历史返回）不会让那份缓存重算，所以在这里按当前名字重新贴一遍。
   const carrierNames = useCarrierNames();
+  const { lineNames } = useThemeSettings();
+  // 这台机器的显示名与首页卡片同口径：管理员逐机器改过的盖在后端全局名上。
+  const names = useMemo(
+    () => resolveNodeCarrierNames(carrierNames, lineNames, uuid),
+    [carrierNames, lineNames, uuid],
+  );
   // API 顺序与后台任务权重一致，响应本身不一定包含可重排的权重。
   const tasks = useMemo(
     () =>
       (data?.tasks ?? []).map((task) => ({
         ...task,
-        name: carrierTaskName(task.id, carrierNames),
+        name: carrierTaskName(task.id, names),
       })),
-    [carrierNames, data],
+    [data, names],
   );
   const taskLabels = useMemo(() => {
     const counts = new Map<string, number>();
