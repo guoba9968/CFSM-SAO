@@ -37,6 +37,7 @@ import {
   type PingLineOverrides,
   type PingLineOverridesByNode,
 } from "@/utils/pingLineOverrides";
+import { resolveNodeCarrierNames } from "@/utils/lineNames";
 import { resolvePingSampleCounts } from "@/utils/pingMetrics";
 import {
   invertHomepagePingTaskBindings,
@@ -345,12 +346,19 @@ export function useNodePingOverviewLines(
   const samples = usePingSamples(uuid, enabled);
   const taskIds = useNodeMultiPingTaskIds(uuid);
   const carrierNames = useCarrierNames();
+  const { lineNames } = useThemeSettings();
+  // 这台机器的显示名：管理员逐机器改过的盖在后端全局名上。名字进 getCachedLines
+  // 的缓存键，改名后自动换一份行，不会顶回旧名字。
+  const names = useMemo(
+    () => resolveNodeCarrierNames(carrierNames, lineNames, uuid),
+    [carrierNames, lineNames, uuid],
+  );
   return useMemo(
     () =>
       enabled
-        ? getCachedLines(uuid, taskIds, samples, undefined, carrierNames)
+        ? getCachedLines(uuid, taskIds, samples, undefined, names)
         : EMPTY_PING_LINES,
-    [carrierNames, enabled, samples, taskIds, uuid],
+    [enabled, names, samples, taskIds, uuid],
   );
 }
 
@@ -383,7 +391,8 @@ export function useAllPingOverview(): {
   const getSnapshot = useCallback(() => pingLiveChangeCounter, []);
   useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 
-  const { homepageMultiPingTaskIds, homepagePingLineOverrides } = useThemeSettings();
+  const { homepageMultiPingTaskIds, homepagePingLineOverrides, lineNames } =
+    useThemeSettings();
   const carrierNames = useCarrierNames();
 
   return useMemo(() => {
@@ -398,11 +407,17 @@ export function useAllPingOverview(): {
         resolveNodePingLineTaskIds(homepageMultiPingTaskIds, siteOverrides),
         localOverrides,
       );
-      const lines = getCachedLines(uuid, taskIds, samples, undefined, carrierNames);
+      const lines = getCachedLines(
+        uuid,
+        taskIds,
+        samples,
+        undefined,
+        resolveNodeCarrierNames(carrierNames, lineNames, uuid),
+      );
       multiLines.set(uuid, lines);
     }
     return { multiLines, singleItems };
-  }, [carrierNames, homepageMultiPingTaskIds, homepagePingLineOverrides]);
+  }, [carrierNames, homepageMultiPingTaskIds, homepagePingLineOverrides, lineNames]);
 }
 
 /**

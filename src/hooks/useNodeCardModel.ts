@@ -32,6 +32,7 @@ import {
 } from "@/utils/metricTone";
 import { resolveTrafficUsage, trafficTypeLabel, type TrafficDisplay } from "@/utils/traffic";
 import { resolveOsInfo } from "@/components/ui/OsLogo";
+import { resolveNodeCarrierNames } from "@/utils/lineNames";
 import {
   hasHomepagePingTaskBinding,
   isHomepageMultiPingConfigured,
@@ -63,6 +64,7 @@ export function useNodeCardModel(
     homepagePingBindings,
     enableHomepageMultiPing,
     homepageMultiPingTaskIds,
+    lineNames,
     pingLatencyThresholds,
     pingLatencyColors,
     pingLossThresholds,
@@ -148,7 +150,10 @@ export function useNodeCardModel(
         loaded ?? {
           taskId,
           // 还没数据的占位行也用线路名（站长改过就跟着改），不然三条线里会混出一个「任务 #2」。
-          taskName: carrierTaskName(taskId, carrierNames),
+          taskName: carrierTaskName(
+            taskId,
+            resolveNodeCarrierNames(carrierNames, lineNames, uuid),
+          ),
           client: uuid,
           isAssigned: true,
           loadState: "pending",
@@ -172,6 +177,7 @@ export function useNodeCardModel(
     bucketNow,
     carrierNames,
     latencyWindowMs,
+    lineNames,
     multiPingActive,
     nodeMultiPingTaskIds,
     offlineSince,

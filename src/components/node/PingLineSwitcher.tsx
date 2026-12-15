@@ -9,15 +9,30 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
-import { Check, RotateCcw } from "lucide-react";
+import { Check, Pencil, RotateCcw } from "lucide-react";
 import {
   useAvailablePingTaskIds,
   useNodePingLineOverrides,
 } from "@/hooks/usePingOverview";
 import { useCarrierNames } from "@/hooks/usePublicConfig";
+import { useCanSyncSiteTheme } from "@/hooks/useSiteThemeOptions";
 import { useThemeSettings } from "@/hooks/useThemeSettings";
-import { CARRIER_TASKS, carrierTaskName } from "@/services/cfsm/mappers";
+import {
+  CARRIER_TASKS,
+  CARRIER_TASK_BY_ID,
+  carrierTaskName,
+} from "@/services/cfsm/mappers";
 import { setPingLineOverrides } from "@/services/pingLineOverrideStore";
+import {
+  getLocalThemeSettings,
+  saveLocalThemeSettings,
+} from "@/services/themeSettingsStore";
+import {
+  MAX_LINE_NAME_LENGTH,
+  nodeLineNames,
+  resolveNodeCarrierNames,
+  withLineName,
+} from "@/utils/lineNames";
 import {
   EMPTY_PING_LINE_OVERRIDES,
   nodePingLineOverrides,
@@ -37,6 +52,10 @@ const VIEWPORT_MARGIN_PX = 8;
  * 站点配置（`homepagePingLineOverrides`）、对所有访客生效。换线路本身不发任何请求 ——
  * 首页缓冲区里每个样本本来就带着全部线路的值，换的只是「画哪一条」。
  * 菜单本体只在打开时挂载：首页几十张卡 × 几行，平时每行只是一颗按钮，不订阅设置和缓冲区。
+ *
+ * 登录站长菜单里每条线路旁还有一颗改名按钮：给这台机器的这条线路起个名字
+ * （`lineNames`，逐机器记），保存后随自动同步写到后端 `theme_options`，访客可见；
+ * 访客没有改名入口，只能切换。
  */
 export function PingLineSwitcher({
   uuid,
@@ -102,10 +121,18 @@ function PingLineMenu({
   onClose: (restoreFocus: boolean) => void;
 }) {
   const panelRef = useRef<HTMLDivElement | null>(null);
-  const { homepageMultiPingTaskIds, homepagePingLineOverrides } = useThemeSettings();
+  const { homepageMultiPingTaskIds, homepagePingLineOverrides, lineNames } =
+    useThemeSettings();
+  // 只有登录站长能改名（改动会自动同步到后端）；访客只能切换线路。
+  const canRename = useCanSyncSiteTheme();
+  const [renamingTaskId, setRenamingTaskId] = useState<number | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
+  const renameInputRef = useRef<HTMLInputElement | null>(null);
   const overrides = useNodePingLineOverrides(uuid);
   const available = useAvailablePingTaskIds(uuid);
   const carrierNames = useCarrierNames();
+  // 这台机器的显示名：管理员逐机器改过的盖在后端全局名上，菜单和卡片行同口径。
+  const names = resolveNodeCarrierNames(carrierNames, lineNames, uuid);
   // 这台节点的「默认」= 站点线路表 + 站长存到后端的逐节点换线；本机换的行相对它记，「恢复默认」也回到它。
   const nodeDefault = resolveNodePingLineTaskIds(
     homepageMultiPingTaskIds,
@@ -142,7 +169,7 @@ function PingLineMenu({
       above ? anchor.top - PANEL_GAP_PX - shownHeight : anchor.bottom + PANEL_GAP_PX
     }px`;
     panel.style.left = `${Math.max(VIEWPORT_MARGIN_PX, Math.min(anchor.left, maxLeft))}px`;
-  }, [customized, options.length, triggerRef]);
+  }, [customized, options.length, renamingTaskId, triggerRef]);
 
   useEffect(() => {
     const panel = panelRef.current;
@@ -177,6 +204,33 @@ function PingLineMenu({
     };
   }, [onClose, triggerRef]);
 
+  // 打开改名输入框时把焦点放进去并选中已有名字，直接打字就能覆盖。
+  useEffect(() => {
+    if (renamingTaskId == null) return;
+    renameInputRef.current?.focus({ preventScroll: true });
+    renameInputRef.current?.select();
+  }, [renamingTaskId]);
+
+  const startRename = (taskId: number) => {
+    const key = CARRIER_TASK_BY_ID.get(taskId)?.key;
+    // 输入框里只放管理员改过的名字；没改过时留空、后端名作占位，留空保存就是恢复后端名。
+    setRenameDraft(key ? (nodeLineNames(lineNames, uuid)[key] ?? "") : "");
+    setRenamingTaskId(taskId);
+  };
+
+  const saveRename = () => {
+    if (renamingTaskId == null) return;
+    const key = CARRIER_TASK_BY_ID.get(renamingTaskId)?.key;
+    setRenamingTaskId(null);
+    if (!key) return;
+    // lineNames 是站点 + 本机合并后的整份表，整份写回本机再自动同步，
+    // 不会把其他机器已存到后端的名字冲掉。没变化就不写，免得白触发一次同步。
+    const next = withLineName(lineNames, uuid, key, renameDraft);
+    if (next !== lineNames) {
+      saveLocalThemeSettings({ ...getLocalThemeSettings(), lineNames: next });
+    }
+  };
+
   const select = (taskId: number) => {
     setPingLineOverrides(uuid, switchPingLine(nodeDefault, overrides, slot, taskId));
     onClose(true);
@@ -188,6 +242,8 @@ function PingLineMenu({
   };
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    // 改名输入中：方向键移光标、Tab 走到保存按钮，都交给输入框自己处理。
+    if (renamingTaskId != null) return;
     // 浮层挂在 body 末尾，Tab 出去会跳到页面最后；收起并回到线路名，Tab 顺序才接得上卡片。
     if (event.key === "Tab") {
       event.preventDefault();
@@ -223,33 +279,86 @@ function PingLineMenu({
         const active = taskId === currentTaskId;
         // 已经在别的行显示的线路：选它是两行互换，不会画出两行一样的。
         const swaps = !active && displayed.includes(taskId);
+        const label = carrierTaskName(taskId, names);
+        if (renamingTaskId === taskId) {
+          return (
+            <div key={taskId} className="ping-line-menu-rename">
+              <div className="ping-line-menu-rename-row">
+                <input
+                  ref={renameInputRef}
+                  type="text"
+                  value={renameDraft}
+                  maxLength={MAX_LINE_NAME_LENGTH}
+                  placeholder={carrierTaskName(taskId, carrierNames)}
+                  aria-label={`给这台机器的「${label}」改名`}
+                  onChange={(event) => setRenameDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      saveRename();
+                    } else if (event.key === "Escape") {
+                      // 只取消改名，不连菜单一起关掉。
+                      event.preventDefault();
+                      event.stopPropagation();
+                      setRenamingTaskId(null);
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  className="ping-line-menu-rename-save"
+                  onClick={saveRename}
+                >
+                  保存
+                </button>
+              </div>
+              <div className="ping-line-menu-rename-hint">
+                只改这台机器，访客可见；留空保存恢复后端名称。
+              </div>
+            </div>
+          );
+        }
         return (
-          <button
-            key={taskId}
-            type="button"
-            className="ping-line-menu-item"
-            data-active={active ? "true" : "false"}
-            aria-current={active ? "true" : undefined}
-            onClick={() => select(taskId)}
-          >
-            <span className="ping-line-menu-label">{carrierTaskName(taskId, carrierNames)}</span>
-            {swaps && <span className="ping-line-menu-hint">互换</span>}
-            {active && <Check size={14} aria-hidden />}
-          </button>
+          <div key={taskId} className="ping-line-menu-row">
+            <button
+              type="button"
+              className="ping-line-menu-item"
+              data-active={active ? "true" : "false"}
+              aria-current={active ? "true" : undefined}
+              onClick={() => select(taskId)}
+            >
+              <span className="ping-line-menu-label">{label}</span>
+              {swaps && <span className="ping-line-menu-hint">互换</span>}
+              {active && <Check size={14} aria-hidden />}
+            </button>
+            {canRename && (
+              <button
+                type="button"
+                className="ping-line-menu-edit"
+                title={`给这台机器的「${label}」改名（访客可见）`}
+                aria-label={`给这台机器的「${label}」改名`}
+                onClick={() => startRename(taskId)}
+              >
+                <Pencil size={13} aria-hidden />
+              </button>
+            )}
+          </div>
         );
       })}
       {customized && (
         <>
           <div className="ping-line-menu-divider" role="separator" />
-          <button
-            type="button"
-            className="ping-line-menu-item"
-            title="这台节点的线路恢复成站点设置"
-            onClick={reset}
-          >
-            <RotateCcw size={13} aria-hidden />
-            <span className="ping-line-menu-label">恢复默认</span>
-          </button>
+          <div className="ping-line-menu-row">
+            <button
+              type="button"
+              className="ping-line-menu-item"
+              title="这台节点的线路恢复成站点设置"
+              onClick={reset}
+            >
+              <RotateCcw size={13} aria-hidden />
+              <span className="ping-line-menu-label">恢复默认</span>
+            </button>
+          </div>
         </>
       )}
     </div>,

@@ -611,6 +611,8 @@ export interface ThemeSettings {
   homepageMultiPingTaskIds?: number[];
   /** 站长在卡片上换好、「保存到后端」写上来的逐节点换线：`{ uuid: { 行号: 线路 id } }`。 */
   homepagePingLineOverrides?: Record<string, Record<string, number>>;
+  /** 管理员逐机器改的线路名：`{ uuid: { ct: "沪电信", node_1: "东京 IIJ" } }`，访客可见。 */
+  lineNames?: Record<string, Partial<Record<CarrierKey, string>>>;
     fakePingForUnbound?: boolean;
   pingLatencyThresholds?: Partial<PingLatencyThresholds>;
   pingLatencyColors?: Partial<PingLatencyColors>;

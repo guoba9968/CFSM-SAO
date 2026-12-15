@@ -39,6 +39,11 @@ import {
   type PingLineOverridesByNode,
 } from "@/utils/pingLineOverrides";
 import {
+  EMPTY_LINE_NAMES,
+  normalizeLineNames,
+  type LineNamesByNode,
+} from "@/utils/lineNames";
+import {
   type SiteBrandIconId,
   DEFAULT_SITE_BRAND_ICON,
   isSiteBrandIconId,
@@ -462,6 +467,8 @@ export interface ResolvedThemeSettings {
   enableHomepageMultiPing: boolean;
   homepageMultiPingTaskIds: number[];
   homepagePingLineOverrides: PingLineOverridesByNode;
+  /** 管理员逐机器改的线路名：`{ uuid: { ct: "沪电信" } }`，访客可见（见 utils/lineNames）。 */
+  lineNames: LineNamesByNode;
   fakePingForUnbound: boolean;
   pingLatencyThresholds: PingLatencyThresholds;
   pingLatencyColors: PingLatencyColors;
@@ -536,6 +543,7 @@ export const DEFAULT_THEME_SETTINGS: ResolvedThemeSettings = {
   enableHomepageMultiPing: true,
   homepageMultiPingTaskIds: [...DEFAULT_HOMEPAGE_MULTI_PING_TASK_IDS],
   homepagePingLineOverrides: EMPTY_PING_LINE_OVERRIDES_BY_NODE,
+  lineNames: EMPTY_LINE_NAMES,
   fakePingForUnbound: false,
   pingLatencyThresholds: DEFAULT_PING_LATENCY_THRESHOLDS,
   pingLatencyColors: DEFAULT_PING_LATENCY_COLORS,
@@ -1007,6 +1015,7 @@ export function normalizeThemeSettings(
     enableHomepageMultiPing: enabledUnlessFalse(settings?.enableHomepageMultiPing),
     homepageMultiPingTaskIds,
     homepagePingLineOverrides: normalizePingLineOverridesByNode(settings?.homepagePingLineOverrides),
+    lineNames: normalizeLineNames(settings?.lineNames),
     fakePingForUnbound: settings?.fakePingForUnbound === true,
     pingLatencyThresholds: normalizePingLatencyThresholds(settings?.pingLatencyThresholds),
     pingLatencyColors: normalizePingLatencyColors(settings?.pingLatencyColors),
