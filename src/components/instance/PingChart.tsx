@@ -350,10 +350,13 @@ export function PingChart({
       ),
       defaultInterval: fallbackInterval,
       matchToleranceRatio: 0.25,
-      // 对齐 LuminaPlus 桥接阈值：周期 × 6，钳到 [2min, 30min]，避免偶发抖动/漏采把曲线切碎。
+      // 对齐 LuminaPlus 桥接阈值：周期 × 6，下限 2min，避免偶发抖动/漏采把曲线切碎。
+      // 上限不能写死 30min：4 天/7 天档后端聚合后采样间隔约 48/84min，
+      // 上限小于间隔会把每个相邻点都判成断点，整条线被切没（只剩丢包色带）。
+      // 上限随间隔放大到 2 个周期：正常相邻点连得上，缺超过 2 个采样点才断线。
       gapBreakMultiplier: 6,
       gapBreakMinSeconds: 120,
-      gapBreakMaxSeconds: 1800,
+      gapBreakMaxSeconds: Math.max(1800, fallbackInterval * 2),
     });
     const times = chartPoints.map((point) => point.time);
     // undefined 表示错相采样，null 表示真实断点。
